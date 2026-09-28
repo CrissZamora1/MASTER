@@ -7,7 +7,7 @@ use Filament\Widgets\ChartWidget;
 
 class CasasPorProyectoChart extends ChartWidget
 {
-    protected static ?string $heading = 'Avance por proyecto';
+    protected static ?string $heading = 'Avance de entregas por proyecto';
 
     protected static ?int $sort = 2;
 
@@ -25,36 +25,31 @@ class CasasPorProyectoChart extends ChartWidget
         $user = auth()->user();
 
         $proyectos = Proyecto::query()
-            ->with('casas')
+            ->withCount([
+                'casas as total_casas',
+                'casas as entregadas' => fn($q) => $q->whereIn('estado', ['entregado', 'entregado_con_reclamos']),
+            ])
             ->when(
                 $user && ! $user->esSuper() && ! $user->esMaster(),
-                fn ($q) => $q->whereIn('id', $user->proyectosAsignados()->pluck('proyectos.id')),
+                fn($q) => $q->whereIn('id', $user->proyectosAsignados()->pluck('proyectos.id')),
             )
+            ->orderBy('nombre')
             ->get();
 
-        $estados = [
-            'disponible' => ['label' => 'Disponible', 'color' => '#22c55e'],
-            'no_disponible' => ['label' => 'No disponible', 'color' => '#d1d5db'],
-            'programada' => ['label' => 'Programada', 'color' => '#3b82f6'],
-            'reprogramada' => ['label' => 'Reprogramada', 'color' => '#a855f7'],
-            'entregado' => ['label' => 'Entregado', 'color' => '#0f766e'],
-            'entregado_con_reclamos' => ['label' => 'Entregado con reclamos', 'color' => '#f59e0b'],
-            'no_asistio' => ['label' => 'No asistió', 'color' => '#ef4444'],
-        ];
-
-        $datasets = [];
-
-        foreach ($estados as $clave => $info) {
-            $datasets[] = [
-                'label' => $info['label'],
-                'data' => $proyectos->map(fn ($p) => $p->casas->where('estado', $clave)->count())->toArray(),
-                'backgroundColor' => $info['color'],
-            ];
-        }
-
         return [
-            'datasets' => $datasets,
-            'labels' => $proyectos->pluck('nombre')->toArray(),
+            'datasets' => [
+                [
+                    'label' => '% entregado',
+                    'data' => $proyectos
+                        ->map(fn($p) => $p->total_casas > 0 ? round($p->entregadas / $p->total_casas * 100) : 0)
+                        ->all(),
+                    'backgroundColor' => '#0f766e',
+                    'borderRadius' => 6,
+                ],
+            ],
+            'labels' => $proyectos
+                ->map(fn($p) => "{$p->nombre} ({$p->entregadas}/{$p->total_casas})")
+                ->all(),
         ];
     }
 
@@ -66,9 +61,14 @@ class CasasPorProyectoChart extends ChartWidget
     protected function getOptions(): array
     {
         return [
+            'indexAxis' => 'y',
+            'plugins' => ['legend' => ['display' => false]],
             'scales' => [
-                'x' => ['stacked' => true],
-                'y' => ['stacked' => true, 'ticks' => ['precision' => 0]],
+                'x' => [
+                    'min' => 0,
+                    'max' => 100,
+                    'title' => ['display' => true, 'text' => '% de casas entregadas'],
+                ],
             ],
         ];
     }
