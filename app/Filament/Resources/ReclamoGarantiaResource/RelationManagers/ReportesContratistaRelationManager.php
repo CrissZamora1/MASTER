@@ -54,6 +54,9 @@ class ReportesContratistaRelationManager extends RelationManager
                 $query->whereHas('creadoPor.rol', fn($q) => $q->where('codigo', 'CONT'));
 
                 if ($user->esContratista()) {
+                    // El contratista solo ve las notas que él mismo creó
+                    $query->where('creado_por_user_id', $user->id);
+
                     $proyectoId = $this->getOwnerRecord()->reclamo?->casa?->proyecto_id;
                     if (! $proyectoId || ! $user->tieneAccesoAProyecto($proyectoId)) {
                         $query->whereRaw('1 = 0'); // por seguridad
@@ -85,9 +88,13 @@ class ReportesContratistaRelationManager extends RelationManager
 
                         $owner = $this->getOwnerRecord();
 
+                        // Contratista vinculado al usuario que escribe; si no hay, el asignado al reclamo
+                        $contratistaId = \App\Models\Contratista::where('user_id', auth()->id())->value('id')
+                            ?? $owner->contratista_id;
+
                         $reporte = $model::create($data + [
                             'reclamo_garantia_id' => $owner->id,
-                            'contratista_id' => $owner->contratista_id,
+                            'contratista_id' => $contratistaId,
                         ]);
 
                         foreach ($fotos as $ruta) {
